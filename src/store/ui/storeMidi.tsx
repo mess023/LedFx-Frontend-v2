@@ -228,7 +228,10 @@ const storeMidi = (set: any, get: any) => ({
       false,
       'setMidiMapping'
     ),
-  setMidiMappingButtonNumbers: (inputArray: number[][]): void =>
+  setMidiMappingButtonNumbers: (
+    inputArray: number[][],
+    defaultCommands: Record<number, IMidiMapping> = {}
+  ): void =>
     set(
       produce((state: IStore) => {
         if (inputArray.length !== 9 || !inputArray.every((row) => row.length === 9)) {
@@ -240,13 +243,13 @@ const storeMidi = (set: any, get: any) => ({
         for (let row = 0; row < 9; row++) {
           for (let col = 0; col < 9; col++) {
             const key = (row + 1) * 10 + (col + 1)
-            if (updatedMapping[0][key]) {
-              updatedMapping[0][key] = {
-                ...updatedMapping[0][key],
-                buttonNumber: inputArray[row][col]
-              }
-            } else {
-              updatedMapping[0][key] = { buttonNumber: inputArray[row][col] }
+            const buttonNumber = inputArray[row][col]
+            const current = updatedMapping[0][key]
+            const isEmpty = !current?.command || current.command === 'none'
+            updatedMapping[0][key] = {
+              ...current,
+              ...(isEmpty ? defaultCommands[buttonNumber] : undefined),
+              buttonNumber
             }
           }
         }

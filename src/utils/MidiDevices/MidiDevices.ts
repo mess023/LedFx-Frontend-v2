@@ -6,6 +6,7 @@ import { LaunchkeyMiniMK3 } from './LaunchkeyMiniMK3/LaunchkeyMiniMK3'
 import { LaunchkeyDevice } from './LaunchkeyDevice'
 import { LaunchpadDevice } from './LaunchPadDevice'
 import { LaunchpadMiniMK3 } from './LaunchpadMiniMK3/LaunchpadMiniMK3'
+import { APC40MK2, APC40MK2Device } from './APC40MK2/APC40MK2'
 
 export const Launchpad = {
   X: LaunchpadX,
@@ -19,9 +20,14 @@ export const Launchkey = {
   MiniMK3: LaunchkeyMiniMK3
 }
 
-export const MidiDevices = {
-  Launchpad,
-  Launchkey
+export const Akai = {
+  APC40MK2
 }
 
-export type IMidiDevice = LaunchkeyDevice | LaunchpadDevice
+export const MidiDevices = {
+  Launchpad,
+  Launchkey,
+  Akai
+}
+
+export type IMidiDevice = LaunchkeyDevice | LaunchpadDevice | APC40MK2Device

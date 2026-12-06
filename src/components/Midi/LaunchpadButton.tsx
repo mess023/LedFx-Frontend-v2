@@ -28,6 +28,7 @@ const LaunchpadButton = ({
   hidden,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   showMidiLogs,
+  size,
   ...props
 }: {
   hidden?: boolean
@@ -37,6 +38,8 @@ const LaunchpadButton = ({
   borderless?: boolean
   bgColor?: string
   showMidiLogs?: boolean
+  // Device layouts draw buttons at their hardware size; Launchpads use the 70x70 default
+  size?: { width: number; height: number }
 }) => {
   // console.log(bgColor)
   const [open, setOpen] = useState(false)
@@ -123,8 +126,11 @@ const LaunchpadButton = ({
         }}
         sx={[
           {
-            width: 70,
-            height: 70,
+            width: size?.width ?? 70,
+            height: size?.height ?? 70,
+            minWidth: 0,
+            fontSize: size ? 10 : undefined,
+            textTransform: size ? 'none' : undefined,
             borderRadius: 1,
 
             borderStyle: 'solid',

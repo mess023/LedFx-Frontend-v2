@@ -45,6 +45,7 @@ import { IMidiDevice, Launchpad, MidiDevices } from '../../utils/MidiDevices/Mid
 import LaunchpadSettings from './LaunchpadSettings'
 import { commandIcons } from '../../utils/commandIcons'
 import BladeIcon from '../Icons/BladeIcon/BladeIcon'
+import APC40MK2Layout from './APC40MK2Layout'
 
 const LaunchpadButtonMap = ({
   toggleSidebar,
@@ -105,6 +106,7 @@ const LaunchpadButtonMap = ({
   const lp = MidiDevices[midiType][midiModel] as IMidiDevice
   const isRgb = 'rgb' in lp.fn && lp.fn.rgb
   const isLaunchpadMiniMK3 = midiType === 'Launchpad' && midiModel === 'MiniMK3'
+  const isApc40 = midiType === 'Akai' && midiModel === 'APC40MK2'
 
   const selectMinWidth = useMemo(() => {
     const allModels = Object.values(MidiDevices).flatMap((type) => Object.keys(type))
@@ -154,6 +156,19 @@ const LaunchpadButtonMap = ({
       </Typography>
     </Box>
   )
+  // Icon of the command assigned to a button, if the command has one
+  const mappingIcon = (uiButtonNumber: number) => {
+    const mappingEntry = midiMapping[0][uiButtonNumber]
+    const cmd = mappingEntry?.command
+    if (!cmd || !commandIcons[cmd]) return null
+    const configEntry = commandIcons[cmd]
+    const iconName =
+      typeof configEntry === 'function'
+        ? configEntry({ paused, fallback: mappingEntry?.payload?.fallback }) // Pass args as needed
+        : configEntry
+    return <BladeIcon name={iconName} sx={{ color: '#000' }} />
+  }
+
   const labels = (rowI: number, butI: number) => {
     if (rowI === 0 && butI === 0)
       return (
@@ -245,24 +260,70 @@ const LaunchpadButtonMap = ({
 
     if (showMapping) {
       const uiButtonNumberStr = `${9 - rowI}${butI + 1}`
-      const mappingEntry = midiMapping[0][parseInt(uiButtonNumberStr)]
-      const cmd = mappingEntry?.command
-      const payload = mappingEntry?.payload
-
-      if (cmd && commandIcons[cmd]) {
-        const configEntry = commandIcons[cmd]
-        const iconName =
-          typeof configEntry === 'function'
-            ? configEntry({ paused, fallback: payload?.fallback }) // Pass args as needed
-            : configEntry
-
-        return <BladeIcon name={iconName} sx={{ color: '#000' }} />
-      }
-      return uiButtonNumberStr
+      return mappingIcon(parseInt(uiButtonNumberStr)) ?? uiButtonNumberStr
     }
     return null
   }
   // console.log(midiMapping)
+
+  // One assignable button. rowIndex counts from the top of the 9x9 grid; size and label are
+  // given by device layouts that draw buttons at their hardware size (see APC40MK2Layout)
+  const renderButton = (
+    rowIndex: number,
+    buttonIndex: number,
+    size?: { width: number; height: number },
+    label?: string
+  ) => {
+    const row = 9 - rowIndex
+    const column = buttonIndex + 1
+    const uiButtonNumber = `${row}${column}`
+    const uiBtnNumberInt = parseInt(uiButtonNumber)
+    const btn = midiMapping[0][uiBtnNumberInt]
+    const buttonNumber = btn?.buttonNumber
+
+    const sceneActiveColor =
+      btn?.colorSceneActive || midiSceneActiveColor || lp.globalColors.sceneActiveColor
+    const sceneInactiveColor =
+      btn?.colorSceneInactive || midiSceneInactiveColor || lp.globalColors.sceneInactiveColor
+    const commandColor = btn?.colorCommand || midiCommandColor || lp.globalColors.commandColor
+    const command = btn?.command
+    const sceneActive = btn?.payload?.scene === recentScenes[0]
+
+    const clr = (color: string) =>
+      isRgb && color.startsWith('rgb') ? color : getColorFromValue(color) || '#000'
+
+    const bgColor =
+      buttonNumber === -1
+        ? '#000'
+        : midiEvent.button === buttonNumber
+          ? pressedButtonColor || theme.palette.primary.main
+          : command && command === 'scene' && sceneActive
+            ? clr(sceneActiveColor)
+            : command && command === 'scene'
+              ? clr(sceneInactiveColor)
+              : command && command !== 'none' && (rowIndex !== 0 || size)
+                ? clr(commandColor)
+                : size
+                  ? '#3a3a3a'
+                  : rowIndex === 0 || buttonIndex === 8
+                    ? '#000'
+                    : '#ccc'
+
+    return (
+      <LaunchpadButton
+        showMidiLogs={showMidiLogs}
+        hidden={buttonNumber === -1}
+        uiButtonNumber={uiBtnNumberInt}
+        active={!!(rowIndex === 0 && !size && btn?.command && btn?.command !== 'none')}
+        bgColor={bgColor}
+        key={'button' + buttonIndex}
+        borderless={rowIndex === 0 && buttonIndex === 8 && !size}
+        size={size}
+      >
+        {size ? (mappingIcon(uiBtnNumberInt) ?? label) : labels(rowIndex, buttonIndex)}
+      </LaunchpadButton>
+    )
+  }
 
   const setMode = (mode: 'programmer' | 'live' | 'standalone' | 'daw') => {
     initMidi()
@@ -511,7 +572,7 @@ const LaunchpadButtonMap = ({
                             model as keyof (typeof MidiDevices)[keyof typeof MidiDevices]
                           ] as IMidiDevice
 
-                          setMidiMappingButtonNumbers(lp.buttonNumbers)
+                          setMidiMappingButtonNumbers(lp.buttonNumbers, lp.defaultCommands)
                           setMidiType(mType as keyof typeof MidiDevices)
                           setMidiModel(
                             model as keyof (typeof MidiDevices)[keyof typeof MidiDevices]
@@ -577,65 +638,15 @@ const LaunchpadButtonMap = ({
           ref={childRef}
           sx={{ transform: `scale(${scale})` }}
         >
-          {matrix.map((row, rowIndex) => {
-            return (
+          {isApc40 ? (
+            <APC40MK2Layout button={(r, c, size, label) => renderButton(8 - r, c, size, label)} />
+          ) : (
+            matrix.map((row, rowIndex) => (
               <Stack key={'row' + rowIndex} direction={'row'} spacing={1}>
-                {row.map((_button, buttonIndex) => {
-                  const row = 9 - rowIndex
-                  const column = buttonIndex + 1
-                  const uiButtonNumber = `${row}${column}`
-                  const uiBtnNumberInt = parseInt(uiButtonNumber)
-                  const btn = midiMapping[0][uiBtnNumberInt]
-                  const buttonNumber = btn?.buttonNumber
-
-                  const sceneActiveColor =
-                    btn?.colorSceneActive ||
-                    midiSceneActiveColor ||
-                    lp.globalColors.sceneActiveColor
-                  const sceneInactiveColor =
-                    btn?.colorSceneInactive ||
-                    midiSceneInactiveColor ||
-                    lp.globalColors.sceneInactiveColor
-                  const commandColor =
-                    btn?.colorCommand || midiCommandColor || lp.globalColors.commandColor
-                  const command = btn?.command
-                  const sceneActive = btn?.payload?.scene === recentScenes[0]
-
-                  const clr = (color: string) =>
-                    isRgb && color.startsWith('rgb') ? color : getColorFromValue(color) || '#000'
-
-                  const bgColor =
-                    buttonNumber === -1
-                      ? '#000'
-                      : midiEvent.button === buttonNumber
-                        ? pressedButtonColor || theme.palette.primary.main
-                        : command && command === 'scene' && sceneActive
-                          ? clr(sceneActiveColor)
-                          : command && command === 'scene'
-                            ? clr(sceneInactiveColor)
-                            : command && command !== 'none' && rowIndex !== 0
-                              ? clr(commandColor)
-                              : rowIndex === 0 || buttonIndex === 8
-                                ? '#000'
-                                : '#ccc'
-
-                  return (
-                    <LaunchpadButton
-                      showMidiLogs={showMidiLogs}
-                      hidden={buttonNumber === -1}
-                      uiButtonNumber={uiBtnNumberInt}
-                      active={!!(rowIndex === 0 && btn?.command && btn?.command !== 'none')}
-                      bgColor={bgColor}
-                      key={'button' + buttonIndex}
-                      borderless={rowIndex === 0 && buttonIndex === 8}
-                    >
-                      {labels(rowIndex, buttonIndex)}
-                    </LaunchpadButton>
-                  )
-                })}
+                {row.map((_button, buttonIndex) => renderButton(rowIndex, buttonIndex))}
               </Stack>
-            )
-          })}
+            ))
+          )}
         </Stack>
 
         {sideBarOpen && (

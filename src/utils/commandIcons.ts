@@ -11,6 +11,9 @@ export const commandIcons: Record<string, string | DynamicIconResolver> = {
   'brightness-down': 'BrightnessLow',
   smartbar: 'LocalPlay',
   'one-shot': 'mdi:pistol',
+  'effect-color': 'Palette',
+  'layer-trigger': 'mdi:flash',
+  'layer-select': 'mdi:layers',
 
   // Dynamic icon names (functions return icon name based on state)
   'play/pause': ({ paused }) => (paused ? 'PlayArrow' : 'PauseOutlined'),

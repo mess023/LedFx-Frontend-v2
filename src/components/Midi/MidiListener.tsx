@@ -3,7 +3,8 @@ import { WebMidi, Input, Output } from 'webmidi'
 import { IMidiDevice, MidiDevices } from '../../utils/MidiDevices/MidiDevices'
 import { sendMidiMessageHelper } from '../../utils/MidiDevices/colorHelper'
 import useStore from '../../store/useStore'
-import { executeCommand } from '../../utils/commandHandler'
+import type { IMidiMapping } from '../../store/ui/storeMidi'
+import { executeCommand, getSelectedLayer } from '../../utils/commandHandler'
 import { useSubscription } from '../../utils/Websocket/WebSocketProvider'
 
 const MIDIListener = () => {
@@ -23,6 +24,7 @@ const MIDIListener = () => {
   const midiEvent = useStore((state) => state.midiEvent)
   const setFeatures = useStore((state) => state.setFeatures)
   const getUiBtnNo = useStore((state) => state.getUiBtnNo)
+  const getColorFromValue = useStore((state) => state.getColorFromValue)
   const setMidiEvent = useStore((state) => state.setMidiEvent)
   const setMidiInputs = useStore((state) => state.setMidiInputs)
   const setMidiOutputs = useStore((state) => state.setMidiOutputs)
@@ -35,45 +37,63 @@ const MIDIListener = () => {
   const lp = MidiDevices[midiType][midiModel] as IMidiDevice
   const fn = lp.fn
 
-  function handleButtonPress(command: string, payload?: any) {
-    if (blockMidiHandler) return
-    executeCommand(command, payload)
+  function handleButtonPress(mapping: IMidiMapping) {
+    if (blockMidiHandler || mapping.command === undefined) return
+    // effect-color without an explicit colour uses the colour the button lights up in
+    const color = mapping.colorCommand || commandColor
+    const payload =
+      mapping.command === 'effect-color' && !mapping.payload?.color
+        ? { color: color.startsWith('rgb') ? color : getColorFromValue(color) }
+        : mapping.payload
+    executeCommand(mapping.command, payload)
+    // layer-select buttons work as a radio group: show the new selection on all of them
+    const output = mapping.command === 'layer-select' && WebMidi.getOutputByName(midiOutput)
+    if (output)
+      Object.values(midiMapping[0])
+        .filter((m) => m.command === 'layer-select')
+        .forEach((m) => lightButton(output, m))
   }
+
+  // Devices that tell buttons apart by MIDI channel fold the channel into the button number
+  const getButtonNumber = (event: any): number =>
+    'noteId' in fn ? fn.noteId(event.note.number, event.message.channel - 1) : event.note.number
 
   const getMappingByButtonNumber = (buttonNumber: number) => {
     return Object.values(midiMapping[0]).find((mapping) => mapping.buttonNumber === buttonNumber)
   }
 
+  const lightButton = (output: Output, value: IMidiMapping) => {
+    const buttonNumber = value.buttonNumber
+    if (buttonNumber === undefined || buttonNumber === -1) return
+    const sendMidiMessage = (color: string, typeCommand: string) => {
+      sendMidiMessageHelper(fn, output, buttonNumber, color, typeCommand, false)
+    }
+
+    try {
+      if (value.command === 'layer-select' && value.payload?.layer !== getSelectedLayer()) {
+        output.send(fn.ledOff(buttonNumber))
+      } else if (value.command !== 'scene' && value.command && value.command !== 'none') {
+        const color = value.colorCommand || commandColor
+        sendMidiMessage(
+          color,
+          color.startsWith('rgb') ? 'rgb' : value.typeCommand || lp.globalColors.commandType
+        )
+      } else if (value.command === 'scene') {
+        const colorActive = value.colorSceneActive || midiSceneActiveColor
+        const colorInactive = value.colorSceneInactive || midiSceneInactiveColor
+        const isActiveScene = value.payload?.scene === recentScenes
+        const color = isActiveScene ? colorActive : colorInactive
+        const typeCommand = isActiveScene ? value.typeSceneActive : value.typeSceneInactive
+        sendMidiMessage(color, typeCommand || lp.globalColors.commandType)
+      }
+    } catch (error) {
+      console.error('Error sending MIDI message:', error)
+    }
+  }
+
   const initLeds = (output: Output) => {
     if (!output) return
-
-    Object.entries(midiMapping[0]).forEach(([_key, value]) => {
-      const buttonNumber = value.buttonNumber
-      if (buttonNumber === -1) return
-
-      const sendMidiMessage = (color: string, typeCommand: string) => {
-        sendMidiMessageHelper(fn, output, buttonNumber, color, typeCommand, false)
-      }
-
-      try {
-        if (value.command !== 'scene' && value.command && value.command !== 'none') {
-          const color = value.colorCommand || commandColor
-          sendMidiMessage(
-            color,
-            color.startsWith('rgb') ? 'rgb' : value.typeCommand || lp.globalColors.commandType
-          )
-        } else if (value.command === 'scene') {
-          const colorActive = value.colorSceneActive || midiSceneActiveColor
-          const colorInactive = value.colorSceneInactive || midiSceneInactiveColor
-          const isActiveScene = value.payload?.scene === recentScenes
-          const color = isActiveScene ? colorActive : colorInactive
-          const typeCommand = isActiveScene ? value.typeSceneActive : value.typeSceneInactive
-          sendMidiMessage(color, typeCommand || lp.globalColors.commandType)
-        }
-      } catch (error) {
-        console.error('Error sending MIDI message:', error)
-      }
-    })
+    Object.values(midiMapping[0]).forEach((value) => lightButton(output, value))
   }
 
   // Create a stable callback for the subscription
@@ -147,28 +167,27 @@ const MIDIListener = () => {
     }
 
     const handleNoteOn = (event: any, input: Input) => {
+      if (!event.note) return
+      const buttonNumber = getButtonNumber(event)
       if (
-        !event.note ||
-        (midiEvent.button === event.note.number &&
-          midiEvent.name === input.name &&
-          midiEvent.note === event.note.identifier)
+        midiEvent.button === buttonNumber &&
+        midiEvent.name === input.name &&
+        midiEvent.note === event.note.identifier
       )
         return
 
       setMidiEvent({
         name: input.name,
         note: event.note.identifier,
-        button: event.note.number
+        button: buttonNumber
       })
 
-      const mapping = getMappingByButtonNumber(event.note.number)
-      if (mapping?.command !== undefined) {
-        handleButtonPress(mapping.command, mapping.payload)
-      }
+      const mapping = getMappingByButtonNumber(buttonNumber)
+      if (mapping) handleButtonPress(mapping)
     }
 
     const handleNoteOff = (event: any, input: Input) => {
-      const mapping = getMappingByButtonNumber(event.note.number)
+      const mapping = getMappingByButtonNumber(getButtonNumber(event))
       if (
         mapping?.command === 'effect' &&
         typeof mapping?.payload?.fallback === 'boolean' &&
@@ -177,6 +196,10 @@ const MIDIListener = () => {
       ) {
         executeCommand('effect-fallback', { virtId: mapping.payload?.virtId })
       }
+
+      // Some controllers (APC40 Mk2 in Generic Mode) switch a pad's LED off on release
+      const output = mapping && WebMidi.getOutputByName(midiOutput)
+      if (mapping && output) lightButton(output, mapping)
 
       if (midiInput !== input.name) return
       setMidiEvent({
@@ -187,6 +210,14 @@ const MIDIListener = () => {
     }
 
     const handleControlChange = (event: any, input: Input) => {
+      // Continuous controls (faders) send their position as value 0-1
+      const fader = lp.faders?.[event.controller.number + 128 * (event.message.channel - 1)]
+      if (fader) {
+        if (!blockMidiHandler)
+          executeCommand(fader.command, { ...fader.payload, value: event.rawValue / 127 })
+        return
+      }
+      if (lp.ignoreControlChange) return
       if (event.controller.number === midiEvent.button && midiEvent.name === input.name) return
       if (event.value === 1) {
         setMidiEvent({
@@ -196,9 +227,7 @@ const MIDIListener = () => {
         })
 
         const mapping = getMappingByButtonNumber(event.controller.number)
-        if (mapping?.command !== undefined) {
-          handleButtonPress(mapping.command, mapping.payload)
-        }
+        if (mapping) handleButtonPress(mapping)
       } else {
         setMidiEvent({
           name: '',

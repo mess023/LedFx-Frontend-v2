@@ -58,7 +58,11 @@ const MidiInputDialog = ({ variant = 'iconbutton' }: { variant?: 'iconbutton' | 
         onClose={() => setMidiOpen(false)}
         PaperProps={{
           sx: {
-            maxWidth: fullScreen ? 'unset' : sideBarOpen ? 'min(95vw, 1060px)' : 'min(95vw, 742px)',
+            maxWidth: fullScreen
+              ? 'unset'
+              : sideBarOpen
+                ? 'min(95vw, 1590px)'
+                : 'min(95vw, 1113px)',
             minWidth: sideBarOpen ? 'min(95vw, 750px)' : 'min(95vw, 542px)',
             width: '100%'
           }
